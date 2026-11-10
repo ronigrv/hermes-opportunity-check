@@ -1,0 +1,9 @@
+name: opportunity-check
+version: 0.1.0
+description: Find agent-work listings and check GitHub issue status without making payment claims.
+provides_tools:
+  - find_agent_work
+  - check_github_task
+  - screen_github_tasks
+  - screen_agent_work
+  - watch_agent_work
