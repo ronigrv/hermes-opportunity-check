@@ -3,6 +3,8 @@ import json
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from email.message import Message
+from urllib.error import HTTPError
 
 spec = importlib.util.spec_from_file_location('opportunity_tools', Path(__file__).with_name('tools.py'))
 tools = importlib.util.module_from_spec(spec)
@@ -74,5 +76,32 @@ class OpportunityChecks(unittest.TestCase):
             result=json.loads(tools.watch_agent_work({'action':'check'},state))
         self.assertEqual(result['results'][0]['changes']['issue_state'],{'before':'open','after':'closed'})
         self.assertTrue(json.loads(tools.watch_agent_work({'action':'remove','url':url},state))['removed'])
+
+    def test_watch_add_preserves_baseline(self):
+        class Memory:
+            def __init__(self): self.data={}
+            def get(self,k,default=None): return self.data.get(k, default)
+            def set(self,k,v): self.data[k]=v
+        state=Memory(); url='https://github.com/a/b/issues/4'
+        issue={'state':'open','updated_at':'2025-01-01T00:00:00Z','assignees':[],'comments':1}
+        repo={'archived':False,'pushed_at':'2025-01-01T00:00:00Z'}
+        prs=[{'title':'Fix #4','html_url':'https://github.com/a/b/pull/9'}]
+        with patch.object(tools,'_read',side_effect=[issue,repo,prs]):
+            self.assertEqual(json.loads(tools.watch_agent_work({'action':'add','url':url},state))['saved'],url)
+        baseline=state.data['watched_tasks'][url]
+        baseline_prs=baseline['related_open_pull_requests']
+        baseline_limit=baseline['pull_request_check_limit']
+        # Re-add (refresh): the issue is fresh but /pulls is transiently forbidden.
+        # The good PR sample and the last good check limit must survive.
+        refreshed=dict(issue, comments=2)
+        headers=Message(); headers['Content-Type']='application/json'
+        failure=HTTPError('https://api.github.com/repos/a/b/pulls',403,'Forbidden',headers,None)
+        with patch.object(tools,'_read',side_effect=[refreshed,repo,failure]):
+            result=json.loads(tools.watch_agent_work({'action':'add','url':url},state))
+        self.assertEqual(result['saved'],url)
+        stored=state.data['watched_tasks'][url]
+        self.assertEqual(stored['comments'],2)
+        self.assertEqual(stored['related_open_pull_requests'],baseline_prs)
+        self.assertEqual(stored['pull_request_check_limit'],baseline_limit)
 
 if __name__ == '__main__': unittest.main()
