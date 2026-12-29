@@ -110,6 +110,10 @@ def watch_agent_work(args, state):
             return json.dumps({'error':'At most five issues can be watched.'})
         checked = json.loads(check_github_task({'url':url}))
         if 'error' in checked: return json.dumps(checked)
+        old = stored.get(url)
+        if old is not None and str(checked.get('pull_request_check_limit','')).startswith('Open pull request check failed'):
+            # Keep the last successful PR sample for the next comparison.
+            checked = dict(checked, related_open_pull_requests=old.get('related_open_pull_requests',[]), pull_request_check_limit=old.get('pull_request_check_limit'))
         stored[url] = checked
         state.set('watched_tasks', stored)
         return json.dumps({'saved':url,'snapshot':checked, 'note':'This saves a baseline locally; no background checking is scheduled.'})
